@@ -108,11 +108,11 @@
   const TIER_TALENT = { bronze: 3, silver: 5, gold: 8, epic: 11, icon: 15 };
   const TIER_ORDER = ["icon", "epic", "gold", "silver", "bronze"];
   const PREMIUM_TIERS = ["icon", "epic"];
-  // Pitchmark odds. Rounds 1-2 are a special deal (min 3 Icons). Rounds 5-7
+  // Pitchmark odds. Rounds 1-2 are all Icons (91+). Rounds 5-7
   // use a combined 5% Icon+Epic premium bucket (uniform from the combined pool).
   const TIER_WEIGHTS = {
-    1: { special: "icons-min-3" },
-    2: { special: "icons-min-3" },
+    1: { icon: 100, epic: 0, gold: 0, silver: 0, bronze: 0 },
+    2: { icon: 100, epic: 0, gold: 0, silver: 0, bronze: 0 },
     3: { icon: 0, epic: 100, gold: 0, silver: 0, bronze: 0 },
     4: { icon: 0, epic: 100, gold: 0, silver: 0, bronze: 0 },
     5: { premium: 5, gold: 57, silver: 38, bronze: 0 },
@@ -305,28 +305,6 @@
     }
     return { card: null, wanted, used: null };
   }
-  // Rounds 1-2: at least 3 Icons; the remaining cards are independently Icon or Epic (50/50).
-  function wantedTiersRound12(count, rng) {
-    const wanted = [];
-    for (let i = 0; i < count; i++) {
-      if (i < 3) wanted.push("icon");
-      else wanted.push(rng() < 0.5 ? "icon" : "epic");
-    }
-    return shuffle(wanted, rng);
-  }
-  function enforceMinIcons(dealt, pool, min, ids, rng) {
-    let icons = dealt.filter((p) => p.tier === "icon").length;
-    for (let i = 0; i < dealt.length && icons < min; i++) {
-      if (dealt[i].tier === "icon") continue;
-      const swap = pickRandom(pool.filter((p) => p.tier === "icon" && !ids.has(p.id)), rng);
-      if (!swap) break;
-      ids.delete(dealt[i].id);
-      ids.add(swap.id);
-      dealt[i] = swap;
-      icons++;
-    }
-    return dealt;
-  }
   function dealRound(players, opts) {
     const formId = opts.formation || DEFAULT_FORMATION;
     const round = opts.round, count = opts.count || CARDS_PER_ROUND;
@@ -339,10 +317,8 @@
     const pool = fresh.length >= count ? fresh : fits;
     const dealt = [], ids = new Set();
     const stats = opts.stats || null; // optional { rolled: {tier:n}, fallback: n }
-    const special = (TIER_WEIGHTS[round] || {}).special;
-    const wantedList = special === "icons-min-3" ? wantedTiersRound12(count, rng) : null;
     for (let i = 0; i < count; i++) {
-      const wanted = wantedList ? wantedList[i] : rollTier(round, rng);
+      const wanted = rollTier(round, rng);
       const pick = pickByWanted(pool, wanted, ids, rng);
       if (!pick.card) break;
       if (stats) {
@@ -354,7 +330,6 @@
       dealt.push(pick.card);
       ids.add(pick.card.id);
     }
-    if (special === "icons-min-3") enforceMinIcons(dealt, pool, 3, ids, rng);
     return dealt;
   }
 
