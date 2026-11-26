@@ -321,3 +321,14 @@ body[data-screen="history"][data-formation="4-2-3-1"] { --card-w: 44px; --card-h
 body[data-screen="home"][data-formation="4-2-3-1"] .pos-chip,
 body[data-screen="history"][data-formation="4-2-3-1"] .pos-chip { top: calc(100% - 13px); }
 .form-picker.compact .form-opt { min-height: 40px; justify-content: center; }
+
+/* v6: results picker + keep compact card badges inside the card face */
+body[data-screen="results"] .field { min-height: 0; }
+.form-results { padding: 0 0 4px; }
+@media (max-width: 380px) {
+  .results { gap: 8px; }
+  .results .btn-big { height: 48px; font-size: 22px; }
+  .res-total em { font-size: 48px; }
+}
+.slot .c-badges { gap: 1px; left: 2%; right: 2%; }
+.slot .b-lg, .slot .b-club { font-size: 8px; padding: 1px 1.5px 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; }

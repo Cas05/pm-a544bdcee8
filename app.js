@@ -39,7 +39,7 @@
     return E.getFormation(formId());
   }
   function canChangeFormation() {
-    return state.screen === "home" || (state.screen === "draft" && E.filledCount(state.lineup, formId()) === 0);
+    return state.screen === "home" || state.screen === "draft" || state.screen === "results";
   }
 
   /* ---------- storage ---------- */
@@ -293,7 +293,6 @@
     const sig = state.round + ":" + state.deal.map((p) => p.id).join(",");
     const fresh = state._dealSig !== sig;
     state._dealSig = sig;
-    const prePick = canChangeFormation();
     return `<div class="deal">
       <div class="tray-head">
         <div class="tray-title"><h2>Round ${state.round} of ${E.ROUNDS}</h2><p class="hint">${hint}</p></div>
@@ -302,7 +301,7 @@
           <button type="button" class="btn btn-mini" data-action="restart" id="restartBtn" aria-label="Start a new draft">↻ New</button>
         </div>
       </div>
-      ${prePick ? `<div class="form-inline">${formationPicker({ compact: true })}</div>` : `<div class="form-lock"><span>${esc(formId())}</span></div>`}
+      <div class="form-inline">${formationPicker({ compact: true })}</div>
       <div class="deal-grid${fresh ? " fresh-deal" : ""}" id="dealRow">${state.deal.map((p, i) => `<div data-deal="${i}">${cardHtml(p, { compact: true, selected: state.selectedDeal === i })}</div>`).join("")}</div>
     </div>`;
   }
@@ -327,7 +326,7 @@
           <div class="res-stat"><span>Talent + Chem</span><strong id="resBreak">${s.talent} + ${s.chem}</strong></div>
         </div>
       </div>
-      <p class="form-used">${esc(formId())}</p>
+      <div class="form-inline form-results">${formationPicker({ compact: true })}</div>
       <button type="button" class="btn btn-primary btn-big" data-action="again" id="draftAgainBtn">Draft again</button>
       <div class="btn-row">
         <button type="button" class="btn btn-ghost" data-action="history" id="resultsHistoryBtn">Best drafts</button>
@@ -370,11 +369,27 @@
     if (E.FORMATION_IDS.indexOf(id) < 0) return false;
     if (id === state.formation) return true;
     if (!canChangeFormation()) return false;
-    state.formation = id;
-    state.lineup = E.emptyLineup(id);
-    state.selectedDeal = null;
-    state.selectedSlot = null;
-    if (state.screen === "draft") dealCurrent();
+    const from = formId();
+    const filled = E.filledCount(state.lineup, from);
+    if (state.screen === "home" || filled === 0) {
+      state.formation = id;
+      state.lineup = E.emptyLineup(id);
+      state.selectedDeal = null;
+      state.selectedSlot = null;
+      if (state.screen === "draft") dealCurrent();
+    } else {
+      state.lineup = E.remapLineup(state.lineup, from, id);
+      state.formation = id;
+      state.selectedSlot = null;
+      if (state.screen === "draft" && state.deal.length) {
+        const allFit = state.deal.every((p) => E.legalSlotsFor(p, state.lineup, id).length > 0);
+        if (!allFit) dealCurrent();
+        else if (state.selectedDeal != null && !E.legalSlotsFor(state.deal[state.selectedDeal], state.lineup, id).length) {
+          state.selectedDeal = null;
+        }
+      }
+      if (state.screen === "results") persistCurrentDraft();
+    }
     saveStore();
     render();
     return true;

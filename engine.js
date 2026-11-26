@@ -357,6 +357,93 @@
     if (special === "icons-min-3") enforceMinIcons(dealt, pool, 3, ids, rng);
     return dealt;
   }
+
+  // Re-seat every placed player into a new formation. Compatible slots first
+  // (same family: CM↔CAM/CDM, LW↔LM, RW↔RM; keep GK/defenders). Anyone who
+  // cannot legally fit a remaining spot still gets one (out of position) so
+  // a drafted player is never dropped.
+  function posGroup(pos) {
+    if (pos === "GK") return "GK";
+    if (pos === "LB" || pos === "CB" || pos === "RB") return "DEF";
+    if (pos === "CM") return "MID";
+    if (pos === "LW" || pos === "RW") return "WIDE";
+    if (pos === "ST") return "FWD";
+    return "OTHER";
+  }
+  const GROUP_STEPS = {
+    GK: { GK: 0, DEF: 2, MID: 3, WIDE: 4, FWD: 5 },
+    DEF: { GK: 2, DEF: 0, MID: 1, WIDE: 2, FWD: 3 },
+    MID: { GK: 3, DEF: 1, MID: 0, WIDE: 1, FWD: 1 },
+    WIDE: { GK: 4, DEF: 2, MID: 1, WIDE: 0, FWD: 1 },
+    FWD: { GK: 5, DEF: 3, MID: 1, WIDE: 1, FWD: 0 },
+  };
+  function remapCost(player, fromSlot, toSlot) {
+    const fits = playerSlots(player).includes(toSlot.pos);
+    const dx = fromSlot.x - toSlot.x, dy = fromSlot.y - toSlot.y;
+    let cost = Math.sqrt(dx * dx + dy * dy);
+    if (fromSlot.id === toSlot.id) cost -= 40;
+    if (fromSlot.pos === toSlot.pos) cost -= 25;
+    if (fromSlot.label === toSlot.label) cost -= 8;
+    const tags = [player.eaPos, player.pos].concat(player.altPos || []);
+    if (tags.indexOf(toSlot.label) >= 0) cost -= 12;
+    if (tags.indexOf(toSlot.pos) >= 0) cost -= 6;
+    if (fits) cost -= 200;
+    else {
+      cost += 1000;
+      const steps = (GROUP_STEPS[posGroup(fromSlot.pos)] || {})[posGroup(toSlot.pos)];
+      cost += (steps == null ? 4 : steps) * 80;
+      if (toSlot.pos === "GK" && !fits) cost += 4000;
+      if (fromSlot.pos === "GK" && toSlot.pos !== "GK") cost += 4000;
+    }
+    return cost;
+  }
+  function remapLineup(lineup, fromId, toId) {
+    const dest = slotsOf(toId);
+    const out = emptyLineup(toId);
+    if (!lineup) return out;
+    const placed = slotsOf(fromId).filter((s) => lineup[s.id]).map((s) => ({ player: lineup[s.id], from: s }));
+    const n = placed.length, m = dest.length;
+    if (!n) return out;
+    if (fromId === toId) {
+      dest.forEach((s) => { out[s.id] = lineup[s.id] || null; });
+      return out;
+    }
+    const INF = 1e12;
+    const size = 1 << m;
+    const dp = new Array(n + 1);
+    const choice = new Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      dp[i] = new Array(size).fill(INF);
+      choice[i] = new Array(size).fill(-1);
+    }
+    dp[0][0] = 0;
+    for (let i = 0; i < n; i++) {
+      for (let mask = 0; mask < size; mask++) {
+        if (dp[i][mask] >= INF) continue;
+        for (let j = 0; j < m; j++) {
+          if (mask & (1 << j)) continue;
+          const next = mask | (1 << j);
+          const c = dp[i][mask] + remapCost(placed[i].player, placed[i].from, dest[j]);
+          if (c < dp[i + 1][next]) {
+            dp[i + 1][next] = c;
+            choice[i + 1][next] = j;
+          }
+        }
+      }
+    }
+    let bestMask = -1, best = INF;
+    for (let mask = 0; mask < size; mask++) {
+      if (dp[n][mask] < best) { best = dp[n][mask]; bestMask = mask; }
+    }
+    let mask = bestMask;
+    for (let i = n; i > 0; i--) {
+      const j = choice[i][mask];
+      out[dest[j].id] = placed[i - 1].player;
+      mask ^= (1 << j);
+    }
+    return out;
+  }
+
   function emptyLineup(formId) {
     const l = {};
     slotsOf(formId).forEach((s) => (l[s.id] = null));
@@ -375,7 +462,7 @@
     TIER_TALENT, TIER_ORDER, TIER_WEIGHTS, PREMIUM_TIERS, ROUNDS, CARDS_PER_ROUND,
     playerSlots, slotAccepts, openPositions, legalSlotsFor, canPlace, canMove, filledCount, squadOvr, playerChem, squadRating,
     lineRaw, lineResult, dotFromConn, scoreLineup,
-    mulberry32, rollTier, fallbackTiers, dealRound, emptyLineup,
+    mulberry32, rollTier, fallbackTiers, dealRound, emptyLineup, remapLineup,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = engine;
   root.PitchEngine = engine;
