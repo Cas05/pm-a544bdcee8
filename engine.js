@@ -1,91 +1,176 @@
 /* Pitchmark scoring + dealing. Browser + Node.
-   Mirrors Hashmark's engine; differences: 11 slots in a 4-3-3, 18 edges,
-   5 cards per round, 11 rounds, league/nation/club chemistry. */
+   Formations: 4-3-3, 4-2-3-1, 4-4-2. Chemistry is club +2 / league +1 / country +1. */
 (function (root) {
   "use strict";
 
-  // Attack at the top, keeper at the bottom (x/y are % of the board).
-  const SLOTS = [
-    { id: "LW", pos: "LW", x: 14, y: 10, label: "LW" },
-    { id: "ST", pos: "ST", x: 50, y: 7, label: "ST" },
-    { id: "RW", pos: "RW", x: 86, y: 10, label: "RW" },
-    { id: "CM1", pos: "CM", x: 21, y: 37, label: "CM" },
-    { id: "CM2", pos: "CM", x: 50, y: 42, label: "CM" },
-    { id: "CM3", pos: "CM", x: 79, y: 37, label: "CM" },
-    { id: "LB", pos: "LB", x: 10, y: 64, label: "LB" },
-    { id: "CB1", pos: "CB", x: 30, y: 68, label: "CB" },
-    { id: "CB2", pos: "CB", x: 70, y: 68, label: "CB" },
-    { id: "RB", pos: "RB", x: 90, y: 64, label: "RB" },
-    { id: "GK", pos: "GK", x: 50, y: 91, label: "GK" },
-  ];
-  const SLOT_BY_ID = Object.fromEntries(SLOTS.map((s) => [s.id, s]));
+  function indexFormation(f) {
+    f.slotById = Object.fromEntries(f.slots.map((s) => [s.id, s]));
+    f.degree = {};
+    f.slots.forEach((s) => (f.degree[s.id] = 0));
+    f.edges.forEach(([a, b]) => {
+      f.degree[a]++;
+      f.degree[b]++;
+    });
+    return f;
+  }
 
-  // 18 links, FUT-style 4-3-3: every slot has 2-5 neighbours (GK 2, CM2 5).
-  const EDGES = [
-    ["GK", "CB1"], ["GK", "CB2"],
-    ["CB1", "CB2"], ["LB", "CB1"], ["CB2", "RB"],
-    ["LB", "CM1"], ["CB1", "CM2"], ["CB2", "CM2"], ["RB", "CM3"],
-    ["CM1", "CM2"], ["CM2", "CM3"],
-    ["CM1", "LW"], ["CM2", "ST"], ["CM3", "RW"],
-    ["LW", "ST"], ["ST", "RW"],
-    ["LB", "LW"], ["RB", "RW"],
-  ];
+  const FORMATIONS = {
+    "4-3-3": indexFormation({
+      id: "4-3-3",
+      name: "4-3-3",
+      slots: [
+        { id: "LW", pos: "LW", x: 14, y: 10, label: "LW" },
+        { id: "ST", pos: "ST", x: 50, y: 7, label: "ST" },
+        { id: "RW", pos: "RW", x: 86, y: 10, label: "RW" },
+        { id: "CM1", pos: "CM", x: 21, y: 37, label: "CM" },
+        { id: "CM2", pos: "CM", x: 50, y: 42, label: "CM" },
+        { id: "CM3", pos: "CM", x: 79, y: 37, label: "CM" },
+        { id: "LB", pos: "LB", x: 10, y: 64, label: "LB" },
+        { id: "CB1", pos: "CB", x: 30, y: 68, label: "CB" },
+        { id: "CB2", pos: "CB", x: 70, y: 68, label: "CB" },
+        { id: "RB", pos: "RB", x: 90, y: 64, label: "RB" },
+        { id: "GK", pos: "GK", x: 50, y: 91, label: "GK" },
+      ],
+      // 18 links, FUT-style 4-3-3: every slot has 2-5 neighbours (GK 2, CM2 5).
+      edges: [
+        ["GK", "CB1"], ["GK", "CB2"],
+        ["CB1", "CB2"], ["LB", "CB1"], ["CB2", "RB"],
+        ["LB", "CM1"], ["CB1", "CM2"], ["CB2", "CM2"], ["RB", "CM3"],
+        ["CM1", "CM2"], ["CM2", "CM3"],
+        ["CM1", "LW"], ["CM2", "ST"], ["CM3", "RW"],
+        ["LW", "ST"], ["ST", "RW"],
+        ["LB", "LW"], ["RB", "RW"],
+      ],
+    }),
+    "4-2-3-1": indexFormation({
+      id: "4-2-3-1",
+      name: "4-2-3-1",
+      slots: [
+        { id: "ST", pos: "ST", x: 50, y: 6, label: "ST" },
+        { id: "LW", pos: "LW", x: 14, y: 24, label: "LW" },
+        { id: "CAM", pos: "CM", x: 50, y: 28, label: "CAM" },
+        { id: "RW", pos: "RW", x: 86, y: 24, label: "RW" },
+        { id: "CDM1", pos: "CM", x: 30, y: 51, label: "CDM" },
+        { id: "CDM2", pos: "CM", x: 70, y: 51, label: "CDM" },
+        { id: "LB", pos: "LB", x: 10, y: 70, label: "LB" },
+        { id: "CB1", pos: "CB", x: 32, y: 74, label: "CB" },
+        { id: "CB2", pos: "CB", x: 68, y: 74, label: "CB" },
+        { id: "RB", pos: "RB", x: 90, y: 70, label: "RB" },
+        { id: "GK", pos: "GK", x: 50, y: 91, label: "GK" },
+      ],
+      edges: [
+        ["GK", "CB1"], ["GK", "CB2"],
+        ["CB1", "CB2"], ["LB", "CB1"], ["CB2", "RB"],
+        ["LB", "CDM1"], ["CB1", "CDM1"], ["CB2", "CDM2"], ["RB", "CDM2"],
+        ["CDM1", "CDM2"],
+        ["CDM1", "CAM"], ["CDM2", "CAM"],
+        ["LW", "CAM"], ["CAM", "RW"],
+        ["LW", "ST"], ["CAM", "ST"], ["RW", "ST"],
+        ["LB", "LW"], ["RB", "RW"],
+      ],
+    }),
+    "4-4-2": indexFormation({
+      id: "4-4-2",
+      name: "4-4-2",
+      slots: [
+        { id: "ST1", pos: "ST", x: 32, y: 7, label: "ST" },
+        { id: "ST2", pos: "ST", x: 68, y: 7, label: "ST" },
+        { id: "LM", pos: "LW", x: 12, y: 34, label: "LM" },
+        { id: "CM1", pos: "CM", x: 36, y: 40, label: "CM" },
+        { id: "CM2", pos: "CM", x: 64, y: 40, label: "CM" },
+        { id: "RM", pos: "RW", x: 88, y: 34, label: "RM" },
+        { id: "LB", pos: "LB", x: 10, y: 66, label: "LB" },
+        { id: "CB1", pos: "CB", x: 32, y: 70, label: "CB" },
+        { id: "CB2", pos: "CB", x: 68, y: 70, label: "CB" },
+        { id: "RB", pos: "RB", x: 90, y: 66, label: "RB" },
+        { id: "GK", pos: "GK", x: 50, y: 91, label: "GK" },
+      ],
+      edges: [
+        ["GK", "CB1"], ["GK", "CB2"],
+        ["CB1", "CB2"], ["LB", "CB1"], ["CB2", "RB"],
+        ["LB", "LM"], ["RB", "RM"],
+        ["CB1", "CM1"], ["CB2", "CM2"],
+        ["LM", "CM1"], ["CM1", "CM2"], ["CM2", "RM"],
+        ["LM", "ST1"], ["RM", "ST2"], ["ST1", "ST2"],
+        ["CM1", "ST1"], ["CM2", "ST2"],
+        ["CM1", "ST2"], ["CM2", "ST1"],
+      ],
+    }),
+  };
 
-  const TIER_TALENT = { bronze: 3, silver: 5, gold: 8, platinum: 11, hero: 15 };
-  const TIER_ORDER = ["hero", "platinum", "gold", "silver", "bronze"];
-  // Hashmark's official table; rounds 10-11 reuse round 9.
-  // Pitchmark odds (approved 2026-11-16), % per card, each card rolled independently.
+  const FORMATION_IDS = ["4-3-3", "4-2-3-1", "4-4-2"];
+  const DEFAULT_FORMATION = "4-3-3";
+
+  function getFormation(id) {
+    return FORMATIONS[id] || FORMATIONS[DEFAULT_FORMATION];
+  }
+
+  const TIER_TALENT = { bronze: 3, silver: 5, gold: 8, epic: 11, icon: 15 };
+  const TIER_ORDER = ["icon", "epic", "gold", "silver", "bronze"];
+  const PREMIUM_TIERS = ["icon", "epic"];
+  // Pitchmark odds. Rounds 1-2 are a special deal (min 3 Icons). Rounds 5-7
+  // use a combined 5% Icon+Epic premium bucket (uniform from the combined pool).
   const TIER_WEIGHTS = {
-    1: { hero: 100, platinum: 0, gold: 0, silver: 0, bronze: 0 },
-    2: { hero: 100, platinum: 0, gold: 0, silver: 0, bronze: 0 },
-    3: { hero: 0, platinum: 100, gold: 0, silver: 0, bronze: 0 },
-    4: { hero: 0, platinum: 100, gold: 0, silver: 0, bronze: 0 },
-    5: { hero: 0, platinum: 0, gold: 60, silver: 40, bronze: 0 },
-    6: { hero: 0, platinum: 0, gold: 60, silver: 40, bronze: 0 },
-    7: { hero: 0, platinum: 0, gold: 60, silver: 40, bronze: 0 },
-    8: { hero: 0, platinum: 0, gold: 0, silver: 60, bronze: 40 },
-    9: { hero: 0, platinum: 0, gold: 0, silver: 60, bronze: 40 },
-    10: { hero: 5, platinum: 10, gold: 15, silver: 30, bronze: 40 },
-    11: { hero: 5, platinum: 10, gold: 15, silver: 30, bronze: 40 },
+    1: { special: "icons-min-3" },
+    2: { special: "icons-min-3" },
+    3: { icon: 0, epic: 100, gold: 0, silver: 0, bronze: 0 },
+    4: { icon: 0, epic: 100, gold: 0, silver: 0, bronze: 0 },
+    5: { premium: 5, gold: 57, silver: 38, bronze: 0 },
+    6: { premium: 5, gold: 57, silver: 38, bronze: 0 },
+    7: { premium: 5, gold: 57, silver: 38, bronze: 0 },
+    8: { icon: 0, epic: 0, gold: 0, silver: 60, bronze: 40 },
+    9: { icon: 0, epic: 0, gold: 0, silver: 60, bronze: 40 },
+    10: { icon: 5, epic: 10, gold: 15, silver: 30, bronze: 40 },
+    11: { icon: 5, epic: 10, gold: 15, silver: 30, bronze: 40 },
   };
   const ROUNDS = 11;
   const CARDS_PER_ROUND = 5;
+
+  function formOf(formIdOrLineup, maybeLineup) {
+    // Accept (formId), (lineup, formId) is handled by callers; this just resolves an id.
+    if (typeof formIdOrLineup === "string") return getFormation(formIdOrLineup);
+    return getFormation(DEFAULT_FORMATION);
+  }
+  function slotsOf(formId) { return getFormation(formId).slots; }
+  function edgesOf(formId) { return getFormation(formId).edges; }
+  function slotByIdOf(formId) { return getFormation(formId).slotById; }
+  function degreeOf(formId) { return getFormation(formId).degree; }
 
   // FUT-style: a player fits any slot family in p.slots (primary + EA alternates).
   function playerSlots(p) {
     if (!p) return [];
     return Array.isArray(p.slots) && p.slots.length ? p.slots : [p.pos];
   }
-  function slotAccepts(slotId, playerOrPos) {
-    const slot = SLOT_BY_ID[slotId];
+  function slotAccepts(slotId, playerOrPos, formId) {
+    const slot = slotByIdOf(formId)[slotId];
     if (!slot || !playerOrPos) return false;
     if (typeof playerOrPos === "string") return slot.pos === playerOrPos;
     return playerSlots(playerOrPos).includes(slot.pos);
   }
-  function openPositions(lineup) {
+  function openPositions(lineup, formId) {
     const set = new Set();
-    for (const s of SLOTS) if (!lineup[s.id]) set.add(s.pos);
+    for (const s of slotsOf(formId)) if (!lineup[s.id]) set.add(s.pos);
     return [...set];
   }
-  function legalSlotsFor(player, lineup) {
+  function legalSlotsFor(player, lineup, formId) {
     if (!player) return [];
-    return SLOTS.filter((s) => slotAccepts(s.id, player) && !lineup[s.id]).map((s) => s.id);
+    return slotsOf(formId).filter((s) => slotAccepts(s.id, player, formId) && !lineup[s.id]).map((s) => s.id);
   }
-  function canPlace(player, slotId, lineup) {
-    return legalSlotsFor(player, lineup).includes(slotId);
+  function canPlace(player, slotId, lineup, formId) {
+    return legalSlotsFor(player, lineup, formId).includes(slotId);
   }
   // Move a placed card to another slot; swaps if the other slot is filled and both fit.
-  function canMove(fromId, toId, lineup) {
+  function canMove(fromId, toId, lineup, formId) {
     const a = lineup[fromId];
-    if (!a || fromId === toId || !slotAccepts(toId, a)) return false;
+    if (!a || fromId === toId || !slotAccepts(toId, a, formId)) return false;
     const b = lineup[toId];
-    return !b || slotAccepts(fromId, b);
+    return !b || slotAccepts(fromId, b, formId);
   }
-  function filledCount(lineup) {
-    return SLOTS.reduce((n, s) => n + (lineup[s.id] ? 1 : 0), 0);
+  function filledCount(lineup, formId) {
+    return slotsOf(formId).reduce((n, s) => n + (lineup[s.id] ? 1 : 0), 0);
   }
-  function squadOvr(lineup) {
-    const ps = SLOTS.map((s) => lineup[s.id]).filter(Boolean);
+  function squadOvr(lineup, formId) {
+    const ps = slotsOf(formId).map((s) => lineup[s.id]).filter(Boolean);
     if (!ps.length) return 0;
     return Math.round((ps.reduce((n, p) => n + (Number(p.ovr) || 0), 0) / ps.length) * 10) / 10;
   }
@@ -111,15 +196,16 @@
     if (conn >= 2) return { bonus: 6, color: "yellow", conn };
     return { bonus: 0, color: "red", conn };
   }
-  function scoreLineup(lineup) {
-    const lines = EDGES.map(([a, b]) => {
+  function scoreLineup(lineup, formId) {
+    const slots = slotsOf(formId), edges = edgesOf(formId);
+    const lines = edges.map(([a, b]) => {
       const pa = lineup[a] || null, pb = lineup[b] || null;
       const filled = !!(pa && pb);
       const res = filled ? lineResult(pa, pb) : { score: 0, color: "empty", raw: 0 };
       return { a, b, filled, ...res };
     });
     const conn = {};
-    SLOTS.forEach((s) => (conn[s.id] = 0));
+    slots.forEach((s) => (conn[s.id] = 0));
     let lineScore = 0;
     for (const l of lines) {
       if (!l.filled) continue;
@@ -129,7 +215,7 @@
     }
     const dots = {};
     let dotScore = 0, talent = 0;
-    for (const s of SLOTS) {
+    for (const s of slots) {
       const p = lineup[s.id];
       if (p) talent += Number(p.talent) || 0;
       const d = p ? dotFromConn(conn[s.id]) : { bonus: 0, color: "empty", conn: 0 };
@@ -142,22 +228,20 @@
 
   // FUT-style display chemistry, 0-3 per player (max 33): share of this player's
   // possible link points earned (2 per link). Display only; scoring uses scoreLineup.
-  const DEGREE = {};
-  SLOTS.forEach((s) => (DEGREE[s.id] = 0));
-  EDGES.forEach(([a, b]) => { DEGREE[a]++; DEGREE[b]++; });
-  function playerChem(lineup) {
-    const sc = scoreLineup(lineup);
+  function playerChem(lineup, formId) {
+    const sc = scoreLineup(lineup, formId);
+    const slots = slotsOf(formId), degree = degreeOf(formId);
     const out = {};
     let total = 0;
-    for (const s of SLOTS) {
-      const v = lineup[s.id] ? Math.min(3, Math.floor((3 * sc.conn[s.id]) / (2 * DEGREE[s.id]) + 1e-9)) : 0;
+    for (const s of slots) {
+      const v = lineup[s.id] ? Math.min(3, Math.floor((3 * sc.conn[s.id]) / (2 * degree[s.id]) + 1e-9)) : 0;
       out[s.id] = v;
       total += v;
     }
-    return { per: out, total, max: SLOTS.length * 3 };
+    return { per: out, total, max: slots.length * 3 };
   }
-  function squadRating(lineup) {
-    const ps = SLOTS.map((s) => lineup[s.id]).filter(Boolean);
+  function squadRating(lineup, formId) {
+    const ps = slotsOf(formId).map((s) => lineup[s.id]).filter(Boolean);
     return ps.length ? Math.round(ps.reduce((n, p) => n + (Number(p.ovr) || 0), 0) / ps.length) : 0;
   }
 
@@ -172,9 +256,13 @@
   }
   function rollTier(round, rng) {
     const w = TIER_WEIGHTS[round] || TIER_WEIGHTS[ROUNDS];
-    const total = TIER_ORDER.reduce((s, t) => s + (w[t] || 0), 0);
-    let r = rng() * total, last = TIER_ORDER[0];
-    for (const t of TIER_ORDER) {
+    if (w.special) return w.special;
+    const keys = [];
+    if (w.premium) keys.push("premium");
+    TIER_ORDER.forEach((t) => keys.push(t));
+    const total = keys.reduce((s, t) => s + (w[t] || 0), 0);
+    let r = rng() * total, last = keys[0];
+    for (const t of keys) {
       const x = w[t] || 0;
       if (x <= 0) continue;
       last = t;
@@ -186,6 +274,7 @@
   // Rolled tier first; if it has no placeable unused player, nearest tier,
   // preferring the adjacent lower tier, then the adjacent higher one, and so on.
   function fallbackTiers(wanted) {
+    if (wanted === "premium") return ["premium", "gold", "silver", "bronze"];
     const start = Math.max(0, TIER_ORDER.indexOf(wanted));
     const order = [TIER_ORDER[start]];
     for (let d = 1; d < TIER_ORDER.length; d++) {
@@ -197,10 +286,52 @@
   function pickRandom(items, rng) {
     return items.length ? items[Math.floor(rng() * items.length)] : null;
   }
+  function matchesWanted(p, wanted) {
+    if (wanted === "premium") return PREMIUM_TIERS.indexOf(p.tier) >= 0;
+    return p.tier === wanted;
+  }
+  function shuffle(arr, rng) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    return arr;
+  }
+  function pickByWanted(pool, wanted, ids, rng) {
+    const order = fallbackTiers(wanted);
+    for (const t of order) {
+      const card = pickRandom(pool.filter((p) => matchesWanted(p, t) && !ids.has(p.id)), rng);
+      if (card) return { card, wanted, used: t };
+    }
+    return { card: null, wanted, used: null };
+  }
+  // Rounds 1-2: at least 3 Icons; the remaining cards are independently Icon or Epic (50/50).
+  function wantedTiersRound12(count, rng) {
+    const wanted = [];
+    for (let i = 0; i < count; i++) {
+      if (i < 3) wanted.push("icon");
+      else wanted.push(rng() < 0.5 ? "icon" : "epic");
+    }
+    return shuffle(wanted, rng);
+  }
+  function enforceMinIcons(dealt, pool, min, ids, rng) {
+    let icons = dealt.filter((p) => p.tier === "icon").length;
+    for (let i = 0; i < dealt.length && icons < min; i++) {
+      if (dealt[i].tier === "icon") continue;
+      const swap = pickRandom(pool.filter((p) => p.tier === "icon" && !ids.has(p.id)), rng);
+      if (!swap) break;
+      ids.delete(dealt[i].id);
+      ids.add(swap.id);
+      dealt[i] = swap;
+      icons++;
+    }
+    return dealt;
+  }
   function dealRound(players, opts) {
+    const formId = opts.formation || DEFAULT_FORMATION;
     const round = opts.round, count = opts.count || CARDS_PER_ROUND;
     const used = opts.usedIds || new Set(), lineup = opts.lineup || {}, rng = opts.rng || Math.random;
-    const open = openPositions(lineup);
+    const open = openPositions(lineup, formId);
     // excludeIds: cards just discarded by a skip; only reused if nothing else fits.
     const exclude = opts.excludeIds || new Set();
     const fits = players.filter((p) => !used.has(p.id) && playerSlots(p).some((f) => open.includes(f)));
@@ -208,34 +339,44 @@
     const pool = fresh.length >= count ? fresh : fits;
     const dealt = [], ids = new Set();
     const stats = opts.stats || null; // optional { rolled: {tier:n}, fallback: n }
+    const special = (TIER_WEIGHTS[round] || {}).special;
+    const wantedList = special === "icons-min-3" ? wantedTiersRound12(count, rng) : null;
     for (let i = 0; i < count; i++) {
-      const wanted = rollTier(round, rng);
-      const order = fallbackTiers(wanted);
-      let card = null;
-      for (const t of order) {
-        card = pickRandom(pool.filter((p) => p.tier === t && !ids.has(p.id)), rng);
-        if (card) break;
-      }
-      if (!card) break;
+      const wanted = wantedList ? wantedList[i] : rollTier(round, rng);
+      const pick = pickByWanted(pool, wanted, ids, rng);
+      if (!pick.card) break;
       if (stats) {
         stats.rolled = stats.rolled || {};
         stats.rolled[wanted] = (stats.rolled[wanted] || 0) + 1;
-        if (card.tier !== wanted) stats.fallback = (stats.fallback || 0) + 1;
+        if (wanted === "premium") stats.premium = (stats.premium || 0) + 1;
+        if (!matchesWanted(pick.card, wanted)) stats.fallback = (stats.fallback || 0) + 1;
       }
-      dealt.push(card);
-      ids.add(card.id);
+      dealt.push(pick.card);
+      ids.add(pick.card.id);
     }
+    if (special === "icons-min-3") enforceMinIcons(dealt, pool, 3, ids, rng);
     return dealt;
   }
-  function emptyLineup() {
+  function emptyLineup(formId) {
     const l = {};
-    SLOTS.forEach((s) => (l[s.id] = null));
+    slotsOf(formId).forEach((s) => (l[s.id] = null));
     return l;
   }
 
-  const engine = { SLOTS, SLOT_BY_ID, EDGES, TIER_TALENT, TIER_ORDER, TIER_WEIGHTS, ROUNDS, CARDS_PER_ROUND,
-    playerSlots, slotAccepts, openPositions, legalSlotsFor, canPlace, canMove, filledCount, squadOvr, playerChem, squadRating, DEGREE, lineRaw, lineResult, dotFromConn, scoreLineup,
-    mulberry32, rollTier, fallbackTiers, dealRound, emptyLineup };
+  // Legacy 4-3-3 aliases so older tests and callers keep working.
+  const SLOTS = FORMATIONS[DEFAULT_FORMATION].slots;
+  const SLOT_BY_ID = FORMATIONS[DEFAULT_FORMATION].slotById;
+  const EDGES = FORMATIONS[DEFAULT_FORMATION].edges;
+  const DEGREE = FORMATIONS[DEFAULT_FORMATION].degree;
+
+  const engine = {
+    FORMATIONS, FORMATION_IDS, DEFAULT_FORMATION, getFormation,
+    SLOTS, SLOT_BY_ID, EDGES, DEGREE,
+    TIER_TALENT, TIER_ORDER, TIER_WEIGHTS, PREMIUM_TIERS, ROUNDS, CARDS_PER_ROUND,
+    playerSlots, slotAccepts, openPositions, legalSlotsFor, canPlace, canMove, filledCount, squadOvr, playerChem, squadRating,
+    lineRaw, lineResult, dotFromConn, scoreLineup,
+    mulberry32, rollTier, fallbackTiers, dealRound, emptyLineup,
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = engine;
   root.PitchEngine = engine;
 })(typeof window !== "undefined" ? window : globalThis);

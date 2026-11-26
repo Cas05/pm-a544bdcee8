@@ -16,7 +16,8 @@
 
   const state = {
     screen: "home",
-    lineup: E.emptyLineup(),
+    formation: E.DEFAULT_FORMATION,
+    lineup: E.emptyLineup(E.DEFAULT_FORMATION),
     deal: [],
     selectedDeal: null,
     selectedSlot: null,
@@ -31,6 +32,16 @@
     lastResult: null,
   };
 
+  function formId() {
+    return E.FORMATION_IDS.indexOf(state.formation) >= 0 ? state.formation : E.DEFAULT_FORMATION;
+  }
+  function form() {
+    return E.getFormation(formId());
+  }
+  function canChangeFormation() {
+    return state.screen === "home" || (state.screen === "draft" && E.filledCount(state.lineup, formId()) === 0);
+  }
+
   /* ---------- storage ---------- */
   function loadStore() {
     try {
@@ -39,20 +50,21 @@
       const data = JSON.parse(raw);
       state.history = Array.isArray(data.drafts) ? data.drafts : [];
       state.stats = Object.assign(state.stats, data.stats || {});
+      if (E.FORMATION_IDS.indexOf(data.formation) >= 0) state.formation = data.formation;
     } catch (err) {
       console.warn("Pitchmark: could not read history", err);
     }
   }
   function saveStore() {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, stats: state.stats, drafts: state.history.slice(0, 40) }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, stats: state.stats, drafts: state.history.slice(0, 40), formation: state.formation }));
     } catch (err) {
       console.warn("Pitchmark: could not save history", err);
     }
   }
   function snapshotLineup(lineup) {
     const out = {};
-    for (const s of E.SLOTS) {
+    for (const s of form().slots) {
       const p = lineup[s.id];
       out[s.id] = p ? { id: p.id, name: p.name, ovr: p.ovr, tier: p.tier, club: p.club, nationCode: p.nationCode } : null;
     }
@@ -70,7 +82,7 @@
   function clubColors(p) {
     return CLUBS[p.club] || { primary: "#333", secondary: "#999" };
   }
-  const TIER_NAME = { bronze: "Bronze", silver: "Silver", gold: "Gold", platinum: "Platinum", hero: "Hero" };
+  const TIER_NAME = { bronze: "Bronze", silver: "Silver", gold: "Gold", epic: "Epic", icon: "Icon" };
   function fmtWhen(iso) {
     try {
       return new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -101,9 +113,10 @@
     const alt = (p.slots || []).filter((f) => f !== p.pos);
     const aria = `${p.name}, ${p.ovr} overall, ${p.eaPos}, ${p.club}, ${p.league}, ${p.nation}, ${TIER_NAME[p.tier]}`;
     const lg = `<span class="b-lg ${LG_CLASS[p.leagueKey] || ""}">${esc(compact ? LG_SHORT[p.leagueKey] : p.leagueChip)}</span>`;
+    const ovrClass = p.ovr >= 100 ? "c-ovr digits-3" : "c-ovr";
     return `<article class="card tier-${p.tier}${compact ? " compact" : ""}${opts.selected ? " selected" : ""}" data-id="${p.id}" style="--club-primary:${c.primary};--club-secondary:${c.secondary}" role="button" tabindex="0" aria-label="${esc(aria)}">
       <div class="card-face">
-        <div class="c-top"><span class="c-ovr">${p.ovr}</span><span class="c-pos">${esc(p.eaPos)}</span></div>
+        <div class="c-top"><span class="${ovrClass}">${p.ovr}</span><span class="c-pos">${esc(p.eaPos)}</span></div>
         <div class="c-art">${silhouette(p, !compact)}</div>
         <div class="c-name">${esc(compact ? boardName(p) : p.name)}</div>
         ${compact ? "" : `<div class="c-sub">${esc(p.club)}${alt.length ? " · also " + esc(alt.join("/")) : ""}</div>`}
@@ -128,7 +141,7 @@
 
   /* ---------- score display ---------- */
   function score() {
-    return E.scoreLineup(state.lineup);
+    return E.scoreLineup(state.lineup, formId());
   }
   const anim = { chem: 0, total: 0, final: 0 };
   const timers = {};
@@ -151,7 +164,7 @@
     timers[key] = requestAnimationFrame(step);
   }
   function updateGrade(s, pc) {
-    const rating = E.squadRating(state.lineup);
+    const rating = E.squadRating(state.lineup, formId());
     $("statRating").textContent = rating || "—";
     animateNumber($("statChem33"), "chem", pc.total);
     animateNumber($("statTotal"), "total", s.total);
@@ -159,24 +172,29 @@
 
   /* ---------- board ---------- */
   function ensureSlots() {
-    if (slotsEl.dataset.ready) return;
-    slotsEl.innerHTML = E.SLOTS.map((s) => `<div class="slot empty" data-slot="${s.id}" style="left:${s.x}%;top:${s.y}%">
+    const fid = formId();
+    if (slotsEl.dataset.ready === fid) return;
+    const F = form();
+    slotsEl.innerHTML = F.slots.map((s) => `<div class="slot empty" data-slot="${s.id}" style="left:${s.x}%;top:${s.y}%">
         <div class="slot-target" data-slot="${s.id}"></div>
         <div class="pos-chip c0" data-chip="${s.id}"><span>${s.label}</span><span class="dia"><i></i><i></i><i></i></span></div>
       </div>`).join("");
-    svgEl.innerHTML = E.EDGES.map(([a, b], i) => {
-      const sa = E.SLOT_BY_ID[a], sb = E.SLOT_BY_ID[b];
+    svgEl.innerHTML = F.edges.map(([a, b], i) => {
+      const sa = F.slotById[a], sb = F.slotById[b];
       return `<line data-edge="${i}" class="empty" x1="${sa.x}" y1="${sa.y}" x2="${sb.x}" y2="${sb.y}" vector-effect="non-scaling-stroke"/>`;
     }).join("");
-    slotsEl.dataset.ready = "1";
+    slotsEl.dataset.ready = fid;
+    // clear stale player ids so cards re-render in new slots
+    slotsEl.querySelectorAll(".slot").forEach((el) => { el.dataset.playerId = ""; });
   }
 
   function legalTargets() {
+    const fid = formId();
     const legal = new Set();
     if (state.screen === "draft" && state.selectedDeal != null && state.deal[state.selectedDeal]) {
-      E.legalSlotsFor(state.deal[state.selectedDeal], state.lineup).forEach((id) => legal.add(id));
+      E.legalSlotsFor(state.deal[state.selectedDeal], state.lineup, fid).forEach((id) => legal.add(id));
     } else if (state.selectedSlot) {
-      E.SLOTS.forEach((s) => { if (E.canMove(state.selectedSlot, s.id, state.lineup)) legal.add(s.id); });
+      form().slots.forEach((s) => { if (E.canMove(state.selectedSlot, s.id, state.lineup, fid)) legal.add(s.id); });
     }
     return legal;
   }
@@ -184,10 +202,10 @@
   function renderField() {
     ensureSlots();
     const s = score();
-    const pc = E.playerChem(state.lineup);
+    const pc = E.playerChem(state.lineup, formId());
     updateGrade(s, pc);
     const legal = legalTargets();
-    for (const slot of E.SLOTS) {
+    for (const slot of form().slots) {
       const el = slotsEl.querySelector(`.slot[data-slot="${slot.id}"]`);
       const target = el.querySelector(".slot-target");
       const p = state.lineup[slot.id];
@@ -230,6 +248,24 @@
     trayEl.dataset.screen = state.screen;
   }
 
+  function miniPitch(id) {
+    const F = E.getFormation(id);
+    const dots = F.slots.map((s) => `<circle cx="${s.x}" cy="${s.y}" r="7"/>`).join("");
+    return `<svg class="form-mini" viewBox="-4 -4 108 108" aria-hidden="true"><rect x="0" y="0" width="100" height="100" rx="6"/><line x1="0" y1="50" x2="100" y2="50"/>${dots}</svg>`;
+  }
+  function formationPicker(opts) {
+    opts = opts || {};
+    const locked = !!opts.locked;
+    const compact = !!opts.compact;
+    const current = formId();
+    const btns = E.FORMATION_IDS.map((id) => {
+      const on = id === current;
+      const art = compact ? "" : miniPitch(id);
+      return `<button type="button" class="form-opt${on ? " is-on" : ""}" data-form="${id}" aria-pressed="${on}" ${locked ? "disabled" : ""}>${art}<span class="form-name">${id}</span></button>`;
+    }).join("");
+    return `<div class="form-picker${compact ? " compact" : ""}" role="group" aria-label="Formation">${btns}</div>`;
+  }
+
   function renderHome() {
     const st = state.stats;
     return `<div class="home">
@@ -240,6 +276,8 @@
         <div class="stat-chip"><em>${st.bestOvr ? Number(st.bestOvr).toFixed(1) : "—"}</em><span>Best OVR</span></div>
         <div class="stat-chip"><em>${st.plays || 0}</em><span>Drafts</span></div>
       </div>
+      <p class="form-label">Formation</p>
+      ${formationPicker({ compact: true })}
       <button type="button" class="btn btn-primary btn-big" data-action="start" id="startBtn">Start draft</button>
       <button type="button" class="btn btn-ghost" data-action="history" id="historyBtn">Best drafts</button>
     </div>`;
@@ -255,6 +293,7 @@
     const sig = state.round + ":" + state.deal.map((p) => p.id).join(",");
     const fresh = state._dealSig !== sig;
     state._dealSig = sig;
+    const prePick = canChangeFormation();
     return `<div class="deal">
       <div class="tray-head">
         <div class="tray-title"><h2>Round ${state.round} of ${E.ROUNDS}</h2><p class="hint">${hint}</p></div>
@@ -263,6 +302,7 @@
           <button type="button" class="btn btn-mini" data-action="restart" id="restartBtn" aria-label="Start a new draft">↻ New</button>
         </div>
       </div>
+      ${prePick ? `<div class="form-inline">${formationPicker({ compact: true })}</div>` : `<div class="form-lock"><span>${esc(formId())}</span></div>`}
       <div class="deal-grid${fresh ? " fresh-deal" : ""}" id="dealRow">${state.deal.map((p, i) => `<div data-deal="${i}">${cardHtml(p, { compact: true, selected: state.selectedDeal === i })}</div>`).join("")}</div>
     </div>`;
   }
@@ -270,8 +310,8 @@
   function renderResults() {
     const s = score();
     const r = state.lastResult || {};
-    const ovr = E.squadOvr(state.lineup);
-    const pc = E.playerChem(state.lineup);
+    const ovr = E.squadOvr(state.lineup, formId());
+    const pc = E.playerChem(state.lineup, formId());
     const note = r.isBest ? "New personal best!" : `Personal best: ${state.stats.bestTotal || 0}`;
     return `<div class="results">
       <div class="results-top">
@@ -281,12 +321,13 @@
           <span class="best${r.isBest ? " is-best" : ""}">${note}</span>
         </div>
         <div class="res-stats">
-          <div class="res-stat"><span>Rating</span><strong id="resRating">${E.squadRating(state.lineup)}</strong></div>
+          <div class="res-stat"><span>Rating</span><strong id="resRating">${E.squadRating(state.lineup, formId())}</strong></div>
           <div class="res-stat chem"><span>Chemistry</span><strong id="resChem33">${pc.total}/33</strong></div>
           <div class="res-stat"><span>Avg OVR</span><strong id="resOvr">${ovr.toFixed(1)}</strong></div>
           <div class="res-stat"><span>Talent + Chem</span><strong id="resBreak">${s.talent} + ${s.chem}</strong></div>
         </div>
       </div>
+      <p class="form-used">${esc(formId())}</p>
       <button type="button" class="btn btn-primary btn-big" data-action="again" id="draftAgainBtn">Draft again</button>
       <div class="btn-row">
         <button type="button" class="btn btn-ghost" data-action="history" id="resultsHistoryBtn">Best drafts</button>
@@ -299,7 +340,8 @@
     const rows = state.history.length
       ? state.history.slice().sort((a, b) => b.total - a.total || String(b.at).localeCompare(String(a.at))).slice(0, 15).map((d, i) => {
           const stars = Object.values(d.lineup || {}).filter(Boolean).sort((a, b) => b.ovr - a.ovr).slice(0, 3).map((p) => esc(p.name)).join(", ");
-          return `<li><span class="rank">${i + 1}</span><span class="h-main">Rating ${d.rating || Math.round(d.ovr || 0)} · Chem ${d.chem33 != null ? d.chem33 : "—"}/33<br><small>${fmtWhen(d.at)} · ${stars}</small></span><span class="score">${d.total}</span></li>`;
+          const formNote = d.formation ? ` · ${esc(d.formation)}` : "";
+          return `<li><span class="rank">${i + 1}</span><span class="h-main">Rating ${d.rating || Math.round(d.ovr || 0)} · Chem ${d.chem33 != null ? d.chem33 : "—"}/33${formNote}<br><small>${fmtWhen(d.at)} · ${stars}</small></span><span class="score">${d.total}</span></li>`;
         }).join("")
       : `<li class="empty-hist">No drafts yet.</li>`;
     return `<div class="history">
@@ -314,7 +356,7 @@
 
   /* ---------- flow ---------- */
   function resetBoard() {
-    state.lineup = E.emptyLineup();
+    state.lineup = E.emptyLineup(formId());
     state.usedIds = new Set();
     state.round = 1;
     state.deal = [];
@@ -322,6 +364,20 @@
     state.selectedSlot = null;
     state.lastResult = null;
     state.skipsLeft = 1;
+  }
+
+  function setFormation(id) {
+    if (E.FORMATION_IDS.indexOf(id) < 0) return false;
+    if (id === state.formation) return true;
+    if (!canChangeFormation()) return false;
+    state.formation = id;
+    state.lineup = E.emptyLineup(id);
+    state.selectedDeal = null;
+    state.selectedSlot = null;
+    if (state.screen === "draft") dealCurrent();
+    saveStore();
+    render();
+    return true;
   }
 
   function goHome() {
@@ -333,6 +389,7 @@
 
   function startDraft(opts) {
     opts = opts || {};
+    if (opts.formation && E.FORMATION_IDS.indexOf(opts.formation) >= 0) state.formation = opts.formation;
     resetBoard();
     state.screen = "draft";
     state.currentId = "d-" + Date.now() + "-" + Math.floor(Math.random() * 1e6);
@@ -346,7 +403,7 @@
   }
 
   function dealCurrent(excludeIds) {
-    state.deal = E.dealRound(PLAYERS, { round: state.round, count: E.CARDS_PER_ROUND, usedIds: state.usedIds, lineup: state.lineup, rng: state.rng, excludeIds });
+    state.deal = E.dealRound(PLAYERS, { round: state.round, count: E.CARDS_PER_ROUND, usedIds: state.usedIds, lineup: state.lineup, rng: state.rng, excludeIds, formation: formId() });
     state.selectedDeal = null;
   }
 
@@ -362,14 +419,15 @@
   }
 
   function placeSelected(slotId) {
+    const fid = formId();
     if (state.screen === "draft" && state.selectedDeal != null) {
       const p = state.deal[state.selectedDeal];
-      if (!p || !E.canPlace(p, slotId, state.lineup)) return false;
+      if (!p || !E.canPlace(p, slotId, state.lineup, fid)) return false;
       state.lineup[slotId] = p;
       state.usedIds.add(p.id);
       state.selectedDeal = null;
       state.selectedSlot = null;
-      if (E.filledCount(state.lineup) >= E.SLOTS.length) finishDraft();
+      if (E.filledCount(state.lineup, fid) >= form().slots.length) finishDraft();
       else {
         state.round += 1;
         dealCurrent();
@@ -379,7 +437,7 @@
       }
       return true;
     }
-    if (state.selectedSlot && E.canMove(state.selectedSlot, slotId, state.lineup)) {
+    if (state.selectedSlot && E.canMove(state.selectedSlot, slotId, state.lineup, fid)) {
       const a = state.lineup[state.selectedSlot];
       const b = state.lineup[slotId] || null;
       state.lineup[slotId] = a;
@@ -407,11 +465,11 @@
   }
 
   function persistCurrentDraft() {
-    if (E.filledCount(state.lineup) < E.SLOTS.length) return;
+    if (E.filledCount(state.lineup, formId()) < form().slots.length) return;
     const s = score();
-    const ovr = E.squadOvr(state.lineup);
+    const ovr = E.squadOvr(state.lineup, formId());
     const prevBest = state.stats.bestTotal || 0;
-    const record = { id: state.currentId || "d-" + Date.now(), at: new Date().toISOString(), talent: s.talent, chem: s.chem, total: s.total, ovr, rating: E.squadRating(state.lineup), chem33: E.playerChem(state.lineup).total, lineup: snapshotLineup(state.lineup) };
+    const record = { id: state.currentId || "d-" + Date.now(), at: new Date().toISOString(), talent: s.talent, chem: s.chem, total: s.total, ovr, rating: E.squadRating(state.lineup, formId()), chem33: E.playerChem(state.lineup, formId()).total, formation: formId(), lineup: snapshotLineup(state.lineup) };
     const idx = state.history.findIndex((d) => d.id === record.id);
     if (idx >= 0) {
       record.at = state.history[idx].at;
@@ -452,7 +510,7 @@
     if (state.screen !== "draft") return;
     if (state.selectedDeal === i) {
       // second tap on the same card: auto-place if there is exactly one spot
-      const legal = E.legalSlotsFor(state.deal[i], state.lineup);
+      const legal = E.legalSlotsFor(state.deal[i], state.lineup, formId());
       if (legal.length === 1) { placeSelected(legal[0]); return; }
       state.selectedDeal = null;
     } else {
@@ -468,6 +526,7 @@
 
   function render() {
     document.body.dataset.screen = state.screen;
+    document.body.dataset.formation = formId();
     renderField();
     renderTrayAndFit();
     if (state.screen === "results") {
@@ -496,6 +555,8 @@
       if (t) onSlotClick(t.getAttribute("data-slot"));
     });
     trayEl.addEventListener("click", (ev) => {
+      const formBtn = ev.target.closest("[data-form]");
+      if (formBtn && !formBtn.disabled) { setFormation(formBtn.getAttribute("data-form")); return; }
       const deal = ev.target.closest("[data-deal]");
       if (deal) { onDealClick(Number(deal.getAttribute("data-deal"))); return; }
       const btn = ev.target.closest("[data-action]");
@@ -515,7 +576,9 @@
     });
     const openHelp = () => {
       document.querySelectorAll("#oddsTable tbody tr[data-round]").forEach((row) => {
-        row.classList.toggle("is-current", state.screen === "draft" && Number(row.getAttribute("data-round")) === state.round);
+        const r = row.getAttribute("data-round");
+        const rounds = r.split(",").map(Number);
+        row.classList.toggle("is-current", state.screen === "draft" && rounds.indexOf(state.round) >= 0);
       });
       helpModal.removeAttribute("hidden");
     };
@@ -532,6 +595,7 @@
   }
 
   loadStore();
+  state.lineup = E.emptyLineup(formId());
   bindStatic();
   render();
   registerSw();
@@ -539,21 +603,23 @@
   window.__PITCHMARK__ = {
     startDraft,
     goHome,
+    setFormation,
     placeSelected,
     score,
     getState() {
       return {
         screen: state.screen,
+        formation: formId(),
         round: state.round,
         deal: state.deal.map((p) => p.id),
         lineup: snapshotLineup(state.lineup),
         selectedDeal: state.selectedDeal,
         selectedSlot: state.selectedSlot,
-        filled: E.filledCount(state.lineup),
+        filled: E.filledCount(state.lineup, formId()),
         grade: score(),
-        rating: E.squadRating(state.lineup),
-        chem33: E.playerChem(state.lineup).total,
-        squadOvr: E.squadOvr(state.lineup),
+        rating: E.squadRating(state.lineup, formId()),
+        chem33: E.playerChem(state.lineup, formId()).total,
+        squadOvr: E.squadOvr(state.lineup, formId()),
         history: state.history,
         stats: state.stats,
         seed: state._seed,
